@@ -42,6 +42,7 @@ void Input(SDLApplication* app){
 
 //
 void Update(SDLApplication* app){
+    //SDL_Log("Update");
 }
 
 void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8* wav, Uint32* remaining, Uint32* bytes_sent, int Chunk_Bytes, int Min_Queued){
@@ -49,20 +50,22 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
     
     
 
-
+    //SDL_Log("Render");
     if (*bytes_sent < wav_len && SDL_GetAudioStreamQueued(stream) < Min_Queued) {
         SDL_Log("Ok");
         int bytes_to_send = SDL_min((int)*remaining, Chunk_Bytes);
 
-        if (!(SDL_PutAudioStreamData(stream, wav + *bytes_sent, Chunk_Bytes))) {
+        if (!(SDL_PutAudioStreamData(stream, wav + *bytes_sent, bytes_to_send))) {
             SDL_Log("Something went wrong with the audio stream");
             SDL_Quit();
         } else {
 
             SDL_Log("Processing Data");
-            *bytes_sent += bytes_to_send;
+            *bytes_sent += (Uint32)bytes_to_send;
             *remaining = *remaining - (Uint32)bytes_to_send;
         }
+    } else {
+        SDL_Log("Too much queued or song alr done");
     }
     
     SDL_SetRenderDrawColor(app->mRenderer, 0x00, 0xAA, 0xFF, 0xFF);
@@ -76,7 +79,7 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
 void Tick(SDLApplication* app, Uint8* wav, SDL_AudioStream* stream, Uint32 wave_len, Uint32* remaining, Uint32* bytes_sent, int Chunk_Bytes, int Min_Queued) {
     
     
-    
+    //SDL_Log("Tick");
     Input(app);
     Update(app);
     Render(app, stream, wave_len, wav, remaining, bytes_sent, Chunk_Bytes, Min_Queued);
@@ -86,6 +89,10 @@ void MainLoop(SDLApplication* app, Uint8* wav, SDL_AudioSpec* spec, Uint32 wav_l
     // create a buffer/window of audio data, and send it each tick
     
     SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, spec, NULL, NULL);
+
+    if (!SDL_ResumeAudioStreamDevice(stream)) {
+        SDL_Log("Cannot be unpaused");
+    }
 
     Uint32 bytes_sent = 0;
     Uint32 remaining = wav_len - bytes_sent;
