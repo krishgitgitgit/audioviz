@@ -52,7 +52,7 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
 
     //SDL_Log("Render");
     if (*bytes_sent < wav_len && SDL_GetAudioStreamQueued(stream) < Min_Queued) {
-        SDL_Log("Ok");
+
         int bytes_to_send = SDL_min((int)*remaining, Chunk_Bytes);
 
         if (!(SDL_PutAudioStreamData(stream, wav + *bytes_sent, bytes_to_send))) {
@@ -60,13 +60,11 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
             SDL_Quit();
         } else {
 
-            SDL_Log("Processing Data");
+            
             *bytes_sent += (Uint32)bytes_to_send;
             *remaining = *remaining - (Uint32)bytes_to_send;
         }
-    } else {
-        SDL_Log("Too much queued or song alr done");
-    }
+    } 
     
     SDL_SetRenderDrawColor(app->mRenderer, 0x00, 0xAA, 0xFF, 0xFF);
     SDL_RenderClear(app->mRenderer);
@@ -108,7 +106,7 @@ void MainLoop(SDLApplication* app, Uint8* wav, SDL_AudioSpec* spec, Uint32 wav_l
 void app_init(SDLApplication * app, const char* title) {
         SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
         app->mRunning = true;
-        app->mWindow = SDL_CreateWindow("audioviz", 320, 240, SDL_WINDOW_RESIZABLE);    
+        app->mWindow = SDL_CreateWindow("audioviz", 320, 240, SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS);    
         app->mRenderer = SDL_CreateRenderer(app->mWindow, NULL);
 
         if (app->mRenderer == NULL) {
