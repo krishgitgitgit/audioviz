@@ -2,12 +2,11 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <math.h>
-#include <stdatomic.h>
 #include "kissfft/kiss_fftr.h"
 
 #define TWO_PI 6.283185307179586
 #define BUFFER_SIZE 2048
-#define N 1638
+#define N 4096
 
 typedef struct {
     SDL_Window* mWindow;
@@ -21,13 +20,6 @@ typedef struct {
     bool mRunning;
 
 } SDLApplication; 
-
-
-// will be used in creating the bars of the audio visualizer
-typedef struct {
-    int length; // length of the bar
-    int position; // where each bar lies
-} Bar;
     
 
 // wav file
@@ -48,9 +40,6 @@ void Input(SDLApplication* app){
 }
 
 //
-void Update(SDLApplication* app){
-    //SDL_Log("Update");
-}
 
 void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8* wav, Uint32* remaining, Uint32* bytes_sent, int Chunk_Bytes, int Min_Queued){
 
@@ -75,26 +64,11 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
     SDL_SetRenderDrawColor(app->mRenderer, 0x00, 0xAA, 0xFF, 0xFF);
     SDL_RenderClear(app->mRenderer);
 
-    
-    SDL_AudioSpec mono_spec = { SDL_AUDIO_F32, 1 , app->mSpec.freq};
-    Uint8 *mono_bytes = NULL;
-    int mono_len = 0;
-
-    if (!SDL_ConvertAudioSamples(&app->mSpec, wav, wav_len, &mono_spec, &mono_bytes, &mono_len)) {
-        SDL_Log("Issue with Conversion");
-        return;
-    }
-
-    app->mSamples = (float *)mono_bytes;
-    app->mNumSamples = mono_len / (int)sizeof(float);
-    app->mCfg = kiss_fftr_alloc(N, 0, NULL, NULL);
-    
-
     kiss_fft_scalar in[N];
     kiss_fft_cpx out[N / 2 + 1];
 
     int queued = SDL_GetAudioStreamQueued(stream);
-    int pos = ((int)(*bytes_sent - queued) / SDL_AUDIO_FRAMESIZE(app->mSpec));
+    int pos = ((int)*bytes_sent - queued) / (int)SDL_AUDIO_FRAMESIZE(app->mSpec);
 
     for (int i = 0; i < N; i++) {
         float s = (pos + i < app->mNumSamples) ? app->mSamples[pos + i] : 0.0;
@@ -146,7 +120,6 @@ void Tick(SDLApplication* app, Uint8* wav, SDL_AudioStream* stream, Uint32 wave_
     
     //SDL_Log("Tick");
     Input(app);
-    Update(app);
     Render(app, stream, wave_len, wav, remaining, bytes_sent, Chunk_Bytes, Min_Queued);
 }
 
@@ -174,7 +147,7 @@ void MainLoop(SDLApplication* app, Uint8* wav, SDL_AudioSpec* spec, Uint32 wav_l
 void app_init(SDLApplication * app, const char* title) {
         SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
         app->mRunning = true;
-        app->mWindow = SDL_CreateWindow("audioviz", 320, 240, SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS);    
+        app->mWindow = SDL_CreateWindow(title, 320, 240, SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS);    
         app->mRenderer = SDL_CreateRenderer(app->mWindow, NULL);
         
         if (app->mRenderer == NULL) {
@@ -197,7 +170,7 @@ int main(int argc, char* argv[]){
     }
 
     SDLApplication app;
-    app_init(&app, "title");
+    app_init(&app, "audioviz");
     
     Uint8 *wav = NULL;
     Uint32 wav_len = 0;
@@ -207,8 +180,25 @@ int main(int argc, char* argv[]){
         return 1;
     }
 
-    
-    
+    // one-time setup: convert the whole song to mono floats and create the FFT config
+    SDL_AudioSpec mono_spec = { SDL_AUDIO_F32, 1, app.mSpec.freq };
+    Uint8 *mono_bytes = NULL;
+    int mono_len = 0;
+
+    if (!SDL_ConvertAudioSamples(&app.mSpec, wav, (int)wav_len, &mono_spec, &mono_bytes, &mono_len)) {
+        SDL_Log("Issue with conversion: %s", SDL_GetError());
+        return 1;
+    }
+
+    app.mSamples = (float *)mono_bytes;
+    app.mNumSamples = mono_len / (int)sizeof(float);
+    app.mCfg = kiss_fftr_alloc(N, 0, NULL, NULL);
+
+    if (app.mCfg == NULL) {
+        SDL_Log("FFT setup failed");
+        return 1;
+    }
+
     MainLoop(&app, wav, &app.mSpec, wav_len);
     kiss_fftr_free(app.mCfg);
     SDL_free(app.mSamples);

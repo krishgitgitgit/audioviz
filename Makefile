@@ -2,7 +2,7 @@ CC      = gcc
 CFLAGS  = -Wall -Wextra -O2 -Ikissfft
 LDLIBS  = -lSDL3 -lm
 
-TARGET  = fft_demo
+TARGET  = audioVisualizer
 SRCS    = audioVisualizer.c kissfft/kiss_fft.c kissfft/kiss_fftr.c
 OBJS    = $(SRCS:.c=.o)
 DEPS    = $(OBJS:.o=.d)
