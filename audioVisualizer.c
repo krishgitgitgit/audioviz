@@ -1,15 +1,22 @@
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdbool.h>
+#include <math.h>
 #include <stdatomic.h>
+#include "kissfft/kiss_fftr.h"
 
+#define TWO_PI 6.283185307179586
 #define BUFFER_SIZE 2048
+#define N 1638
 
 typedef struct {
     SDL_Window* mWindow;
     SDL_Renderer* mRenderer;
     
     SDL_AudioSpec mSpec;
+    float *mSamples;
+    int mNumSamples;
+    kiss_fftr_cfg mCfg;
 
     bool mRunning;
 
@@ -47,10 +54,10 @@ void Update(SDLApplication* app){
 
 void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8* wav, Uint32* remaining, Uint32* bytes_sent, int Chunk_Bytes, int Min_Queued){
 
-    
-    
 
     //SDL_Log("Render");
+    
+    // add bytes from wav file to the stream, to be played
     if (*bytes_sent < wav_len && SDL_GetAudioStreamQueued(stream) < Min_Queued) {
 
         int bytes_to_send = SDL_min((int)*remaining, Chunk_Bytes);
@@ -60,7 +67,6 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
             SDL_Quit();
         } else {
 
-            
             *bytes_sent += (Uint32)bytes_to_send;
             *remaining = *remaining - (Uint32)bytes_to_send;
         }
@@ -68,6 +74,67 @@ void Render(SDLApplication* app, SDL_AudioStream* stream, Uint32 wav_len, Uint8*
     
     SDL_SetRenderDrawColor(app->mRenderer, 0x00, 0xAA, 0xFF, 0xFF);
     SDL_RenderClear(app->mRenderer);
+
+    
+    SDL_AudioSpec mono_spec = { SDL_AUDIO_F32, 1 , app->mSpec.freq};
+    Uint8 *mono_bytes = NULL;
+    int mono_len = 0;
+
+    if (!SDL_ConvertAudioSamples(&app->mSpec, wav, wav_len, &mono_spec, &mono_bytes, &mono_len)) {
+        SDL_Log("Issue with Conversion");
+        return;
+    }
+
+    app->mSamples = (float *)mono_bytes;
+    app->mNumSamples = mono_len / (int)sizeof(float);
+    app->mCfg = kiss_fftr_alloc(N, 0, NULL, NULL);
+    
+
+    kiss_fft_scalar in[N];
+    kiss_fft_cpx out[N / 2 + 1];
+
+    int queued = SDL_GetAudioStreamQueued(stream);
+    int pos = ((int)(*bytes_sent - queued) / SDL_AUDIO_FRAMESIZE(app->mSpec));
+
+    for (int i = 0; i < N; i++) {
+        float s = (pos + i < app->mNumSamples) ? app->mSamples[pos + i] : 0.0;
+        double w = 0.5 * (1.0 - cos(TWO_PI * i / N));
+        in[i] = (kiss_fft_scalar)(s * w);
+        
+    }
+    
+    
+
+    
+
+    kiss_fftr(app->mCfg, in, out);
+
+    int lo = (int)ceil(40.0 * N / app->mSpec.freq);
+    int hi = (int)floor(250.0 * N / app->mSpec.freq);
+
+    double bass = 0.0;
+
+    for (int k = lo; k <= hi; k++) {
+        bass += (out[k].r * out[k].r) + (out[k].i * out[k].i);
+    }
+
+    float bass_rate = (float)(sqrt(bass) * 4.0 / N);
+    static float smooth = 0.0;
+
+    if (bass_rate > smooth) {
+        smooth = bass_rate;
+    } else  {
+        smooth = smooth * 0.9 + bass_rate * 0.1;
+    }
+
+    float h = smooth * 200.0;
+    if (h > 200.0) {
+        h = 200.0;
+    }
+    
+    SDL_SetRenderDrawColor(app->mRenderer, 255, 255, 255, 255);
+    SDL_FRect rect = { 60.0, 220.0 - h, 200.0, h }; // last number is height
+    SDL_RenderFillRect(app->mRenderer, &rect);
 
     SDL_RenderPresent(app->mRenderer);
 }
@@ -100,6 +167,7 @@ void MainLoop(SDLApplication* app, Uint8* wav, SDL_AudioSpec* spec, Uint32 wav_l
     while(app->mRunning) {
         Tick(app, wav, stream, wav_len, &remaining, &bytes_sent, CHUNK_BYTES, MIN_QUEUED);
     }
+    SDL_DestroyAudioStream(stream);
 }
 
 
@@ -108,10 +176,11 @@ void app_init(SDLApplication * app, const char* title) {
         app->mRunning = true;
         app->mWindow = SDL_CreateWindow("audioviz", 320, 240, SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS);    
         app->mRenderer = SDL_CreateRenderer(app->mWindow, NULL);
-
+        
         if (app->mRenderer == NULL) {
             SDL_Log("Wrong");
         }
+        SDL_SetRenderVSync(app->mRenderer, 1);
 }
 
 void app_destroyer(SDLApplication* app) {
@@ -122,6 +191,10 @@ void app_destroyer(SDLApplication* app) {
 
 int main(int argc, char* argv[]){
 
+    if (argc < 2) {
+        printf("no song provided");
+        return 1;
+    }
 
     SDLApplication app;
     app_init(&app, "title");
@@ -137,6 +210,8 @@ int main(int argc, char* argv[]){
     
     
     MainLoop(&app, wav, &app.mSpec, wav_len);
+    kiss_fftr_free(app.mCfg);
+    SDL_free(app.mSamples);
     app_destroyer(&app);
     SDL_free(wav);
     return 0;

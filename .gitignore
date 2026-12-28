@@ -1,0 +1,4 @@
+kissfft/
+*.o
+*.d
+fft_demo
